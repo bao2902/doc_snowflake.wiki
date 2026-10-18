@@ -18,7 +18,7 @@ Private Key is the secret half of an asymmetric cryptographic key pair. While th
 
 # Use Snowflake RSA Key‐Pair Authentication
 
-## 1. Generate an Encrypted Private Key (Recommended)
+## Generate Encrypted Private Key
 
 VS Code > Git Bash
 
@@ -31,7 +31,7 @@ VS Code > Git Bash
 > SPaIzhIItUOpo7oYOIQj2KNiDnQ7Y5eq6vNw5h0NFTYHseIFz6ggyeZsBlffPjON
 > •••••••••••••••
 
-## 2. Generate the Public Key
+## Generate Public Key
 	
 > openssl rsa -in rsa_key.p8 -pubout -out rsa_key.pub
 
