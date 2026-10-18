@@ -62,13 +62,17 @@ snow://workspace/USER$BAO2902.PUBLIC.DEFAULT$/versions/head/Python/Python_2.py
 
 SQL\REFRESH_DELIVERY_METRICS_PROC.sql
 
-## Create, enable, show, and run task
+## Create and enable Snowflake task
+
+**Create task**
 
 > CREATE OR REPLACE TASK ELS_SOURCE_SYSTEMS_DB_DEV.SRC_NHE_INSIGHTS.SCHEDULED_REFRESH_DELIVERY_METRICS
 >   WAREHOUSE = COMPUTE_WH
 >   SCHEDULE = 'USING CRON 0 6 * * * UTC'  -- Runs daily at 6:00 AM UTC
 > AS
 >   CALL ELS_SOURCE_SYSTEMS_DB_DEV.SRC_NHE_INSIGHTS.REFRESH_DELIVERY_METRICS_PROC();
+
+**Enable task**
 
 -- Enable the task (tasks are created in SUSPENDED state by default)
 > ALTER TASK ELS_SOURCE_SYSTEMS_DB_DEV.SRC_NHE_INSIGHTS.SCHEDULED_REFRESH_DELIVERY_METRICS RESUME;
@@ -79,10 +83,14 @@ SQL\REFRESH_DELIVERY_METRICS_PROC.sql
 -- Filter for a specific task
 > SHOW TASKS LIKE 'SCHEDULED_REFRESH_DELIVERY_METRICS';
 
--- Run task
+## Run task and check task history
+
+**Run task**
+
 > EXECUTE TASK ELS_SOURCE_SYSTEMS_DB_DEV.SRC_NHE_INSIGHTS.SCHEDULED_REFRESH_DELIVERY_METRICS;
 
--- Task history
+**Check task history**
+
 > SELECT 
 >     NAME AS TASK_NAME,
 >     STATE,
