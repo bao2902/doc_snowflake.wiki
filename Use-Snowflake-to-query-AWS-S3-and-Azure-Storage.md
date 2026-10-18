@@ -34,10 +34,12 @@ Stage is a location in cloud storage used to hold data files so they can be load
 
 * s3://bucket29022902/fivetran/snowflake/DIMDELIVERY_DBT_FIVETRAN_DATASET_09-28-26_full.parquet
 
-## Query S3 directly
+## Create Parquet file format
 
 > CREATE OR REPLACE FILE FORMAT my_parquet_format
 >     TYPE = 'PARQUET';
+
+## Create S3 stage
 
 > CREATE OR REPLACE STAGE s3_fivetran_stage
 >     URL = 's3://bucket29022902/fivetran/snowflake/'
@@ -46,6 +48,8 @@ Stage is a location in cloud storage used to hold data files so they can be load
 >         AWS_SECRET_KEY = '•••••••••••••••'
 >     )
 >     FILE_FORMAT = my_parquet_format;
+
+## Query S3 stage
 
 > SELECT 
 >     :DELIVERY_KEY::INT            AS delivery_key,
