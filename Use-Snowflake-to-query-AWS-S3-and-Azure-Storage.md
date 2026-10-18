@@ -28,9 +28,7 @@ Stage is a location in cloud storage used to hold data files so they can be load
 
 # Use Snowflake to query AWS S3
 
-## Prerequisites
-
-**Create Parquet file in AWS S3**
+## Create Parquet file in AWS S3
 
 * s3://bucket29022902/fivetran/snowflake/DIMDELIVERY_DBT_FIVETRAN_DATASET_09-28-26_full.parquet
 
@@ -64,7 +62,7 @@ Stage is a location in cloud storage used to hold data files so they can be load
 
 # Use Snowflake to query Azure Storage
 
-## Prerequisites
+## Option 1: Query Snowflake Iceberg table
 
 **Get Azure Tenant ID**
 
@@ -75,20 +73,6 @@ Microsoft Entra ID > Overview > Tenant ID > f6b6df41-b2b5-4a6a-bfb1-9039d4be181c
 https://storageaccount2902.blob.core.windows.net/container2902/Data/titan_Dim_PurchaseOrderStatus.csv
 
 <img alt="image" src="https://github.com/user-attachments/assets/c6f953cf-8798-4051-b0a6-61ff209b506e" />
-
-**Create Shared Access Token**
-
-Azure > Storage accounts > Settings > Shared access tokens
-* Signing method: Account key
-* Signing key: Key 1
-* Permissions: Read, List
-* Start and expiry date/time
-* Start: 9/30/2026 8:52:04 AM (UTC+07:00) Bangkok, Hanoi, Jakarta
-* Expiry: 10/7/2026 5:07:04 PM (UTC+07:00) Bangkok, Hanoi, Jakarta
-* Allowed protocols: HTTPS only
-* Blob SAS token: sp=rl&st=2026-09-30T01:52:04Z&se=2026-10-07T10:07:04Z&spr=https&sv=2026-02-06&sr=c&sig=bLm6yKD2•••••••••••••••
-
-## Option 1: Query Snowflake Iceberg table
 
 **Create Azure storage integration**
 
@@ -168,6 +152,18 @@ Add the Storage Blob Data Contributor role to the Azure Enterprise Application
 > WHERE DimPurchaseOrderStatusSID = 5;
 
 ## Option 2: Query Azure Storage directly
+
+**Create Shared Access Token**
+
+Azure > Storage accounts > Settings > Shared access tokens
+* Signing method: Account key
+* Signing key: Key 1
+* Permissions: Read, List
+* Start and expiry date/time
+* Start: 9/30/2026 8:52:04 AM (UTC+07:00) Bangkok, Hanoi, Jakarta
+* Expiry: 10/7/2026 5:07:04 PM (UTC+07:00) Bangkok, Hanoi, Jakarta
+* Allowed protocols: HTTPS only
+* Blob SAS token: sp=rl&st=2026-09-30T01:52:04Z&se=2026-10-07T10:07:04Z&spr=https&sv=2026-02-06&sr=c&sig=bLm6yKD2•••••••••••••••
 
 **Create CSV file format**
 
