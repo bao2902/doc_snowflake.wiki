@@ -1,6 +1,6 @@
 # Architecture
 
-<img alt="image" src="https://github.com/user-attachments/assets/94dee021-fa7c-4062-866c-0fd6db748c22" />
+<img alt="image" src="https://github.com/user-attachments/assets/abfeaf0a-a0cc-41f8-ba6c-1918c3382e47" />
 
 # Concepts
 
@@ -26,7 +26,7 @@ Shared Access Signature (SAS) token is a signed URI string that provides delegat
 Stage is a location in cloud storage used to hold data files so they can be loaded into Snowflake tables (via COPY INTO) or queried directly in place using SQL.
 * Think of a stage as an intentional landing zone or pointer between your raw files (CSV, Parquet, JSON, ORC, Avro) and Snowflake's internal database engine.
 
-# Use Snowflake to query AWS S3
+# Use Snowflake S3 stage to query AWS S3
 
 ## Create Parquet file in AWS S3
 
@@ -60,21 +60,19 @@ Stage is a location in cloud storage used to hold data files so they can be load
 
 <img alt="image" src="https://github.com/user-attachments/assets/ddddd983-2aa0-47d1-9755-0276bf28772d" />
 
-# Use Snowflake to query Azure Storage
+# Use Snowflake Iceberg table to query Azure Storage
 
-## Option 1: Query Snowflake Iceberg table
-
-**Get Azure Tenant ID**
+## Get Azure Tenant ID
 
 Microsoft Entra ID > Overview > Tenant ID > f6b6df41-b2b5-4a6a-bfb1-9039d4be181c
 
-**Create CSV file in Azure Storage**
+## Create CSV file in Azure Storage
 
 https://storageaccount2902.blob.core.windows.net/container2902/Data/titan_Dim_PurchaseOrderStatus.csv
 
 <img alt="image" src="https://github.com/user-attachments/assets/c6f953cf-8798-4051-b0a6-61ff209b506e" />
 
-**Create Azure storage integration**
+## Create Azure storage integration
 
 > CREATE OR REPLACE STORAGE INTEGRATION azure_storage_int
 >   TYPE = EXTERNAL_STAGE
@@ -98,7 +96,7 @@ Add the Storage Blob Data Contributor role to the Azure Enterprise Application
 * Assign access to: User, group, or service principal
 * Members: Select members > cbhtmcsnowflakepacint
 
-**Create Azure external volume**
+## Create Azure external volume
 
 > CREATE OR REPLACE EXTERNAL VOLUME azure_iceberg_ext_vol
 >   STORAGE_LOCATIONS = (
@@ -111,7 +109,7 @@ Add the Storage Blob Data Contributor role to the Azure Enterprise Application
 >   )
 >   ALLOW_WRITES = TRUE;
 
-**Create Snowflake Iceberg table**
+## Create Snowflake Iceberg table
 
 > CREATE OR REPLACE ICEBERG TABLE dim_purchase_order_status (
 >     DimPurchaseOrderStatusSID INT,
@@ -128,13 +126,13 @@ Add the Storage Blob Data Contributor role to the Azure Enterprise Application
 >       ::VARCHAR AS Description
 >   FROM @my_azure_stage/Data/titan_Dim_PurchaseOrderStatus.csv;
 
-**Query Snowflake Iceberg table**
+## Query Snowflake Iceberg table
 
 > SELECT * FROM dim_purchase_order_status;
 
 <img alt="image" src="https://github.com/user-attachments/assets/e298da6e-59c7-470f-8b02-0eabaa9164f0" />
 
-**Insert, update, and delete Iceberg table**
+## Insert, update, and delete Iceberg table
 
 -- Add new purchase order statuses (e.g., Pending and Approved)
 > INSERT INTO dim_purchase_order_status (DimPurchaseOrderStatusSID, Code, Description)
@@ -151,9 +149,9 @@ Add the Storage Blob Data Contributor role to the Azure Enterprise Application
 > DELETE FROM dim_purchase_order_status
 > WHERE DimPurchaseOrderStatusSID = 5;
 
-## Option 2: Query Azure Storage directly
+# Use Snowflake Azure stage to query Azure Storage
 
-**Create Shared Access Token**
+## Create Shared Access Token
 
 Azure > Storage accounts > Settings > Shared access tokens
 * Signing method: Account key
@@ -165,7 +163,7 @@ Azure > Storage accounts > Settings > Shared access tokens
 * Allowed protocols: HTTPS only
 * Blob SAS token: sp=rl&st=2026-09-30T01:52:04Z&se=2026-10-07T10:07:04Z&spr=https&sv=2026-02-06&sr=c&sig=bLm6yKD2•••••••••••••••
 
-**Create CSV file format**
+## Create CSV file format
 
 > CREATE OR REPLACE FILE FORMAT csv_azure_format
 >     TYPE = 'CSV'
@@ -173,14 +171,14 @@ Azure > Storage accounts > Settings > Shared access tokens
 >     SKIP_HEADER = 1
 >     FIELD_OPTIONALLY_ENCLOSED_BY = '"';
 
-**Create Azure stage**
+## Create Azure stage
 
 > CREATE OR REPLACE STAGE my_azure_stage
 >     URL = 'azure://storageaccount2902.blob.core.windows.net/container2902/'
 >     CREDENTIALS = (AZURE_SAS_TOKEN = 'sp=rl&st=2026-09-30T01:52:04Z&se=2026-10-07T10:07:04Z&spr=https&sv=2026-02-06&sr=c&sig=bLm6yKD2lkAxeC5aFosZyu1aEXWLcOUgxW0OA3QxH%2F0%3D')
 >     FILE_FORMAT = csv_azure_format;
 
-**Query Azure stage**
+## Query Azure stage
 
 -- Query all columns using positional parameters
 > SELECT 
