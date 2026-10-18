@@ -57,20 +57,6 @@ The main Python script file executed by Streamlit when the app launches in Snowf
 snow://workspace/USER$BAO2902.PUBLIC.DEFAULT$/versions/head/streamlit_app_1/pages/1_Customer_Manager.py
 * streamlit_app_1\pages\1_Customer_Manager.py
 
-## Run streamlit_app_1
-
-Snowsight > My Workspace > streamlit_app_1 > Run
-
-<img alt="image" src="https://github.com/user-attachments/assets/5802307e-7240-4628-8eba-d2329d675c6d" />
-
-## Register a New Customer
-
-<img alt="image" src="https://github.com/user-attachments/assets/3608b550-1a5b-49dc-89a7-0fa6e621e5d0" />
-
-## Check Snowflake
-
-<img alt="image" src="https://github.com/user-attachments/assets/00d2881e-8bda-463d-84ff-a820c60f9a57" />
-
 ## Deploy Streamlit App
 
 * App will execute with rights of ACCOUNTADMIN
@@ -88,6 +74,20 @@ App deployed successfully
 Your app has been deployed. Click "Open app" to view it in a new tab.
 Open app
 * https://app.snowflake.com/ap-southeast-7.aws/ee99138/#/streamlit-apps/SOURCE_SYSTEMS_DB_DEV.SRC_SCHEMA.STREAMLIT_APP_1
+
+## Run Streamlit App
+
+Snowsight > My Workspace > streamlit_app_1 > Run
+
+<img alt="image" src="https://github.com/user-attachments/assets/5802307e-7240-4628-8eba-d2329d675c6d" />
+
+**Register a New Customer**
+
+<img alt="image" src="https://github.com/user-attachments/assets/3608b550-1a5b-49dc-89a7-0fa6e621e5d0" />
+
+## Check Snowflake
+
+<img alt="image" src="https://github.com/user-attachments/assets/00d2881e-8bda-463d-84ff-a820c60f9a57" />
 
 # Use Snowflake Sematic View
 
