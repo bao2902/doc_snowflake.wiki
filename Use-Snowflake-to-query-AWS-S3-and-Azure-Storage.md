@@ -30,7 +30,7 @@ Stage is a location in cloud storage used to hold data files so they can be load
 
 ## Prerequisites
 
-**Create a S3 file**
+**Create Parquet file in AWS S3**
 
 * s3://bucket29022902/fivetran/snowflake/DIMDELIVERY_DBT_FIVETRAN_DATASET_09-28-26_full.parquet
 
