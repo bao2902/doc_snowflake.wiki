@@ -1,3 +1,6 @@
+# Architecture
+
+<img alt="image" src="https://github.com/user-attachments/assets/47b5b805-c614-4cf9-a305-2a382ec4e76e" />
 
 # Concepts
 
@@ -89,7 +92,7 @@ Snowsight > My Workspace > streamlit_app_1 > Run
 
 <img alt="image" src="https://github.com/user-attachments/assets/00d2881e-8bda-463d-84ff-a820c60f9a57" />
 
-# Use Snowflake Sematic View
+# Use Snowflake Sematic View to query Snowflake table
 
 ## Create Snowflake table
 
