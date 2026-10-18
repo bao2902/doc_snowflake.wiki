@@ -6,6 +6,11 @@
 Snowpark Container Services (SPCS) is a fully managed container execution environment embedded directly within Snowflake. It allows you to run custom containerized workloads—including complex Python applications, custom AI/ML models, Streamlit apps, long-running web services, and data pipelines—without extracting data outside Snowflake's security perimeter.
 * Unlike traditional virtual warehouses that only run standard SQL and lightweight Python scripts, SPCS provides access to full containerized infrastructure (similar to Docker/Kubernetes) powered by customizable Compute Pools.
 
+## Snowpark 
+
+Snowpark is Snowflake’s developer framework that allows you to write and execute code in popular programming languages—such as Python, Java, and Scala—directly inside Snowflake, without needing to move data out of the data warehouse.
+* Instead of writing pure SQL queries or exporting data to external Python/Spark clusters, Snowpark lets you process data using DataFrames and custom functions natively inside Snowflake’s elastic engine.
+
 ## SYSTEM_COMPUTE_POOL_CPU
 
 SYSTEM_COMPUTE_POOL_CPU is a default, system-managed hardware resource pool provided by Snowflake to run containerized workloads within Snowpark Container Services (SPCS).
@@ -23,11 +28,6 @@ Task is a native orchestration object that allows you to schedule and execute si
 
 Notebook is an interactive, web-based development environment built directly inside Snowflake (Snowsight) that allows data engineers, data scientists, and analysts to combine SQL, Python (Snowpark), and Markdown within a single, unified interface.
 * Instead of switching between separate Jupyter Notebooks, local IDEs, and database GUIs, Snowflake Notebooks run natively within Snowflake's security perimeter, providing direct access to your data, warehouses, and container compute pools.
-
-## Snowpark 
-
-Snowpark is Snowflake’s developer framework that allows you to write and execute code in popular programming languages—such as Python, Java, and Scala—directly inside Snowflake, without needing to move data out of the data warehouse.
-* Instead of writing pure SQL queries or exporting data to external Python/Spark clusters, Snowpark lets you process data using DataFrames and custom functions natively inside Snowflake’s elastic engine.
 
 ## Altair 
 
@@ -56,7 +56,7 @@ snow://workspace/USER$BAO2902.PUBLIC.DEFAULT$/versions/head/Python/Python_2.py
 
 <img alt="image" src="https://github.com/user-attachments/assets/1c6711c6-e1fb-4b41-96ea-9cf0a365a8ca" />
 
-## Run Snowflake Python Procedure
+# Run Snowflake Python Procedure
 
 ## Create Python procedure
 
