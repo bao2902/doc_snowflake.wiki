@@ -64,19 +64,17 @@ Stage is a location in cloud storage used to hold data files so they can be load
 
 # Use Snowflake to query Azure Storage
 
-## Prerequisite
-
-**Get Tenant ID**
+## Get Azure Tenant ID
 
 Microsoft Entra ID > Overview > Tenant ID > f6b6df41-b2b5-4a6a-bfb1-9039d4be181c
 
-**Create a CSV file**
+## Create CSV file in Azure Storage
 
 https://storageaccount2902.blob.core.windows.net/container2902/Data/titan_Dim_PurchaseOrderStatus.csv
 
 <img alt="image" src="https://github.com/user-attachments/assets/c6f953cf-8798-4051-b0a6-61ff209b506e" />
 
-**Create Shared access token**
+## Create Shared Access Token
 
 Azure > Storage accounts > Settings > Shared access tokens
 * Signing method: Account key
@@ -86,9 +84,11 @@ Azure > Storage accounts > Settings > Shared access tokens
 * Start: 9/30/2026 8:52:04 AM (UTC+07:00) Bangkok, Hanoi, Jakarta
 * Expiry: 10/7/2026 5:07:04 PM (UTC+07:00) Bangkok, Hanoi, Jakarta
 * Allowed protocols: HTTPS only
-* Blob SAS token: sp=rl&st=2026-09-30T01:52:04Z&se=2026-10-07T10:07:04Z&spr=https&sv=2026-02-06&sr=c&sig=bLm6yKD2lkAxeC5aFosZyu1aEXWLcOUgxW0OA3QxH%2F0%3D
+* Blob SAS token: sp=rl&st=2026-09-30T01:52:04Z&se=2026-10-07T10:07:04Z&spr=https&sv=2026-02-06&sr=c&sig=bLm6yKD2•••••••••••••••
 
-## Option 1: Create Iceberg table
+## Option 1: Query Snowflake Iceberg table
+
+**Create Azure storage integration**
 
 > CREATE OR REPLACE STORAGE INTEGRATION azure_storage_int
 >   TYPE = EXTERNAL_STAGE
@@ -96,7 +96,7 @@ Azure > Storage accounts > Settings > Shared access tokens
 >   ENABLED = TRUE
 >   AZURE_TENANT_ID = 'f6b6df41-b2b5-4a6a-bfb1-9039d4be181c'
 >   STORAGE_ALLOWED_LOCATIONS = ('azure://storageaccount2902.blob.core.windows.net/container2902/');
-  
+
 > DESC STORAGE INTEGRATION azure_storage_int;
 
 * AZURE_CONSENT_URL: https://login.microsoftonline.com/f6b6df41-b2b5-4a6a-bfb1-9039d4be181c/oauth2/authorize?client_id=c78352d6-8e49-4e94-ba84-a62c7d789a40&response_type=code
@@ -112,6 +112,8 @@ Add the Storage Blob Data Contributor role to the Azure Enterprise Application
 * Assign access to: User, group, or service principal
 * Members: Select members > cbhtmcsnowflakepacint
 
+**Create Azure external volume**
+
 > CREATE OR REPLACE EXTERNAL VOLUME azure_iceberg_ext_vol
 >   STORAGE_LOCATIONS = (
 >     (
@@ -123,24 +125,26 @@ Add the Storage Blob Data Contributor role to the Azure Enterprise Application
 >   )
 >   ALLOW_WRITES = TRUE;
 
-> CREATE OR REPLACE ICEBERG TABLE dim_purchase_order_status (
-    DimPurchaseOrderStatusSID INT,
-    Code VARCHAR,
-    Description VARCHAR
-)
-  CATALOG = 'SNOWFLAKE'
-  EXTERNAL_VOLUME = 'azure_iceberg_ext_vol'
-  BASE_LOCATION = 'iceberg_data/dim_purchase_order_status'
-  AS
-  SELECT 
-      $1::INT     AS DimPurchaseOrderStatusSID,
-      $2::VARCHAR AS Code,
-      $3::VARCHAR AS Description
-  FROM @my_azure_stage/Data/titan_Dim_PurchaseOrderStatus.csv;
+**Create Snowflake Iceberg table**
 
-> -- Select all columns and rows
-SELECT * 
-FROM dim_purchase_order_status;
+> CREATE OR REPLACE ICEBERG TABLE dim_purchase_order_status (
+>     DimPurchaseOrderStatusSID INT,
+>     Code VARCHAR,
+>     Description VARCHAR
+> )
+>   CATALOG = 'SNOWFLAKE'
+>   EXTERNAL_VOLUME = 'azure_iceberg_ext_vol'
+>   BASE_LOCATION = 'iceberg_data/dim_purchase_order_status'
+>   AS
+>   SELECT 
+>       ::INT     AS DimPurchaseOrderStatusSID,
+>       ::VARCHAR AS Code,
+>       ::VARCHAR AS Description
+>   FROM @my_azure_stage/Data/titan_Dim_PurchaseOrderStatus.csv;
+
+**Query Snowflake Iceberg table**
+
+> SELECT * FROM dim_purchase_order_status;
 
 <img alt="image" src="https://github.com/user-attachments/assets/e298da6e-59c7-470f-8b02-0eabaa9164f0" />
 
