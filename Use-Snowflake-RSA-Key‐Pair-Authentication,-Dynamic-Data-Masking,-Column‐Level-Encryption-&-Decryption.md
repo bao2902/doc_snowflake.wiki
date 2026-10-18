@@ -45,37 +45,43 @@ VS Code > Git Bash
 
 ## Create role
 
+**1. Create the functional role**
+
 > USE ROLE SECURITYADMIN;
 
--- 1. Create the functional role
 > CREATE ROLE IF NOT EXISTS TRANSFORMER_DEV
 >     COMMENT = 'Functional role for dbt and transformation pipelines in Development';
 
--- 2. Grant the role to SYSADMIN to maintain Snowflake role hierarchy management
+**2. Grant the role to SYSADMIN to maintain Snowflake role hierarchy management**
+
 > GRANT ROLE TRANSFORMER_DEV TO ROLE SYSADMIN;
 
 ## Grant permissions to role
 
-USE ROLE SYSADMIN;
+**1. Grant Warehouse privileges (to run queries)**
 
--- 1. Grant Warehouse privileges (to run queries)
+> USE ROLE SYSADMIN;
+
 > GRANT USAGE ON WAREHOUSE COMPUTE_WH TO ROLE TRANSFORMER_DEV;
 
--- 2. Grant READ access to Raw Source Data (e.g., Fivetran raw data)
+**2. Grant READ access to Raw Source Data (e.g., Fivetran raw data)**
+
 > GRANT USAGE ON DATABASE ELS_SOURCE_SYSTEMS_DB_DEV TO ROLE TRANSFORMER_DEV;
 > GRANT USAGE ON ALL SCHEMAS IN DATABASE ELS_SOURCE_SYSTEMS_DB_DEV TO ROLE TRANSFORMER_DEV;
 > GRANT SELECT ON ALL TABLES IN DATABASE ELS_SOURCE_SYSTEMS_DB_DEV TO ROLE TRANSFORMER_DEV;
 > GRANT SELECT ON ALL VIEWS IN DATABASE ELS_SOURCE_SYSTEMS_DB_DEV TO ROLE TRANSFORMER_DEV;
 
--- Ensure future raw tables created by loading tools are automatically readable
+**Ensure future raw tables created by loading tools are automatically readable**
+
 > GRANT SELECT ON FUTURE TABLES IN DATABASE ELS_SOURCE_SYSTEMS_DB_DEV TO ROLE TRANSFORMER_DEV;
 > GRANT SELECT ON FUTURE VIEWS IN DATABASE ELS_SOURCE_SYSTEMS_DB_DEV TO ROLE TRANSFORMER_DEV;
 
 ## Create user with RSA public key
 
-USE ROLE ACCOUNTADMIN;
+**Create a new user configured with the public key**
 
--- Create a new user configured with the public key
+> USE ROLE ACCOUNTADMIN;
+
 > CREATE USER dbt_service_user
 >     RSA_PUBLIC_KEY = 'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzhHwa6+QnWAjkUj2iM4S
 > CLVDqaO6GDiEI9ijYg50O2OXqurzcOYdDRU2B7HiBc+oIMnmbAZX3z4zjc/K4vDE
@@ -86,23 +92,27 @@ USE ROLE ACCOUNTADMIN;
 
 ## Grant role to user
 
--- Grant required operational roles to the new user
+**Grant required operational roles to the new user**
+
 > GRANT ROLE TRANSFORMER_DEV TO USER dbt_service_user;
 
 # Use Snowflake Dynamic Data Masking
 
+**1. Create custom roles for testing**
+
 > USE ROLE ACCOUNTADMIN;
 
--- 1. Create custom roles for testing
 > CREATE ROLE IF NOT EXISTS hr_full_access;
 > CREATE ROLE IF NOT EXISTS hr_analyst;
 
--- Grant roles to your current user for testing
+**Grant roles to your current user for testing**
+
 > SET my_user = CURRENT_USER();
 > GRANT ROLE hr_full_access TO USER IDENTIFIER($my_user);
 > GRANT ROLE hr_analyst TO USER IDENTIFIER($my_user);
 
--- 2. Create sample table and insert data
+**2. Create sample table and insert data**
+
 > CREATE OR REPLACE TABLE employee_pii (
 >     emp_id INT,
 >     emp_name VARCHAR,
@@ -113,7 +123,8 @@ USE ROLE ACCOUNTADMIN;
 >     (1, 'Alice Smith', '123-45-6789'),
 >     (2, 'Bob Jones',   '987-65-4321');
 
--- Grant SELECT privileges on the table to both roles
+**Grant SELECT privileges on the table to both roles**
+
 > SET my_db = CURRENT_DATABASE();
 > SET my_schema = CURRENT_SCHEMA();
 
@@ -155,7 +166,8 @@ USE ROLE ACCOUNTADMIN;
 >     ssn_encrypted BINARY -- Encrypted output is stored as BINARY
 > );
 
--- Define a passphrase (In practice, pass this via session variable or application logic)
+**Define a passphrase (In practice, pass this via session variable or application logic)**
+
 > SET encryption_key = 'MySecretEncryptionPassphrase123!';
 
 > INSERT INTO customer_pii (customer_id, customer_name, ssn_encrypted)
