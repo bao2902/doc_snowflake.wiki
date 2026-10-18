@@ -11,7 +11,7 @@ Streamlit in Snowflake (SiS) allows you to build, host, and run interactive Pyth
 Semantic View (or Semantic Model) in Snowflake is a metadata abstraction layer that sits between your raw database tables and end-user consumption tools—such as AI models, BI dashboards, or interactive applications.
 * Instead of forcing users or AI agents to write complex SQL, memorize exact table names, or understand manual join logic, a Semantic View translates raw database schema into business-friendly context.
 
-# Use Snowflake Streamlit App
+# Use Snowflake Streamlit App to update data in Snowflake table
 
 ## Create config.toml
 
@@ -52,7 +52,7 @@ snow://workspace/USER$BAO2902.PUBLIC.DEFAULT$/versions/head/streamlit_app_1/stre
 The main Python script file executed by Streamlit when the app launches in Snowflake.
 * While the other files in this directory handle configuration (snowflake.yml, pyproject.toml, and .streamlit/config.toml), streamlit_app.py is the core executable entry point containing your application logic, SQL queries, Snowpark DataFrames, and user interface layout.
 
-## Create 1_Customer_Manager.py
+**Create 1_Customer_Manager.py**
 
 snow://workspace/USER$BAO2902.PUBLIC.DEFAULT$/versions/head/streamlit_app_1/pages/1_Customer_Manager.py
 * streamlit_app_1\pages\1_Customer_Manager.py
@@ -85,7 +85,7 @@ Snowsight > My Workspace > streamlit_app_1 > Run
 
 <img alt="image" src="https://github.com/user-attachments/assets/3608b550-1a5b-49dc-89a7-0fa6e621e5d0" />
 
-## Check Snowflake
+## Check Snowflake table
 
 <img alt="image" src="https://github.com/user-attachments/assets/00d2881e-8bda-463d-84ff-a820c60f9a57" />
 
