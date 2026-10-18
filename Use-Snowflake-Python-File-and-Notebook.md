@@ -1,6 +1,24 @@
 
 # Concepts
 
+## Snowpark Container Services (SPCS)
+
+Snowpark Container Services (SPCS) is a fully managed container execution environment embedded directly within Snowflake. It allows you to run custom containerized workloads—including complex Python applications, custom AI/ML models, Streamlit apps, long-running web services, and data pipelines—without extracting data outside Snowflake's security perimeter.
+* Unlike traditional virtual warehouses that only run standard SQL and lightweight Python scripts, SPCS provides access to full containerized infrastructure (similar to Docker/Kubernetes) powered by customizable Compute Pools.
+
+## SYSTEM_COMPUTE_POOL_CPU
+
+SYSTEM_COMPUTE_POOL_CPU is a default, system-managed hardware resource pool provided by Snowflake to run containerized workloads within Snowpark Container Services (SPCS).
+* Instead of requiring you to define, configure, and maintain custom cloud infrastructure, Snowflake provisions this system pool out-of-the-box so you can instantly execute Python scripts, notebooks, Streamlit apps, and custom container services.
+
+## SNOWFLAKE.SNOWPARK.PYPI_SHARED_REPOSITORY
+
+SNOWFLAKE.SNOWPARK.PYPI_SHARED_REPOSITORY is a built-in, Snowflake-managed artifact repository that acts as a secure, pre-configured channel for downloading Python packages from PyPI (Python Package Index) directly into your Snowpark Container Services environment.
+
+## Task
+
+Task is a native orchestration object that allows you to schedule and execute single SQL statements, call Stored Procedures (including Snowpark Python procedures), or construct complex multi-step data pipelines directly inside Snowflake without requiring external orchestrators like Airflow or Cron.
+
 ## Notebook
 
 Notebook is an interactive, web-based development environment built directly inside Snowflake (Snowsight) that allows data engineers, data scientists, and analysts to combine SQL, Python (Snowpark), and Markdown within a single, unified interface.
@@ -16,7 +34,71 @@ Snowpark is Snowflake’s developer framework that allows you to write and execu
 Altair is a declarative statistical visualization library for Python, built on top of the Vega-Lite JSON specification. It is designed to let you create informative, elegant, and interactive charts by declaring relationships between data columns and visual encoding channels (such as x-axis, y-axis, color, and size).
 * Because it produces lightweight JSON chart definitions rather than static bitmap images, Altair is widely used in interactive environments like Snowflake Notebooks, Jupyter, Streamlit, and web dashboards.
 
-# How to create Snowflake Notebook
+# Run Snowflake Python File directly
+
+## Create Snowpark Container Service
+
+* Service name: BAO2902_SERVICE_1
+* Artifact repositories: SNOWFLAKE.SNOWPARK.PYPI_SHARED_REPOSITORY
+* Enable distributed compute: Enabled
+* Compute type: CPU
+* Python version: Python 3.12
+* Runtime version: v2.10
+* Compute pool: SYSTEM_COMPUTE_POOL_CPU
+* Idle timeout: 24 hours
+
+## Create Python file
+
+snow://workspace/USER$BAO2902.PUBLIC.DEFAULT$/versions/head/Python/Python_2.py
+* Python\Python_2.py
+
+## Connect Snowpark Container Service and run Python file
+
+<img alt="image" src="https://github.com/user-attachments/assets/1c6711c6-e1fb-4b41-96ea-9cf0a365a8ca" />
+
+## Run Snowflake Python Procedure
+
+## Create Python procedure
+
+SQL\REFRESH_DELIVERY_METRICS_PROC.sql
+
+## Create, enable, show, and run task
+
+> CREATE OR REPLACE TASK ELS_SOURCE_SYSTEMS_DB_DEV.SRC_NHE_INSIGHTS.SCHEDULED_REFRESH_DELIVERY_METRICS
+>   WAREHOUSE = COMPUTE_WH
+>   SCHEDULE = 'USING CRON 0 6 * * * UTC'  -- Runs daily at 6:00 AM UTC
+> AS
+>   CALL ELS_SOURCE_SYSTEMS_DB_DEV.SRC_NHE_INSIGHTS.REFRESH_DELIVERY_METRICS_PROC();
+
+-- Enable the task (tasks are created in SUSPENDED state by default)
+> ALTER TASK ELS_SOURCE_SYSTEMS_DB_DEV.SRC_NHE_INSIGHTS.SCHEDULED_REFRESH_DELIVERY_METRICS RESUME;
+
+-- List all tasks in the current database/schema context
+> SHOW TASKS;
+
+-- Filter for a specific task
+> SHOW TASKS LIKE 'SCHEDULED_REFRESH_DELIVERY_METRICS';
+
+-- Run task
+> EXECUTE TASK ELS_SOURCE_SYSTEMS_DB_DEV.SRC_NHE_INSIGHTS.SCHEDULED_REFRESH_DELIVERY_METRICS;
+
+-- Task history
+> SELECT 
+>     NAME AS TASK_NAME,
+>     STATE,
+>     ERROR_CODE,
+>     ERROR_MESSAGE,
+>     SCHEDULED_TIME,
+>     QUERY_START_TIME,
+>     COMPLETED_TIME,
+>     DATEDIFF('second', QUERY_START_TIME, COMPLETED_TIME) AS DURATION_SECONDS
+> FROM TABLE(INFORMATION_SCHEMA.TASK_HISTORY(
+>     TASK_NAME => 'SCHEDULED_REFRESH_DELIVERY_METRICS',
+>     SCHEDULED_TIME_RANGE_START => DATEADD('hour', -1, CURRENT_TIMESTAMP())
+> ))
+> ORDER BY SCHEDULED_TIME DESC;
+
+# Run Snowflake Notebook
 
 ## Create Notebook
 
@@ -28,7 +110,7 @@ snow://workspace/USER$BAO2902.PUBLIC.DEFAULT$/versions/head/Notebook_1.ipynb
 
 ## Cell 1: Header & Overview (Markdown)
 
-> ### Delivery Metrics Analysis Pipeline
+**Delivery Metrics Analysis Pipeline**
 
 > This notebook performs exploratory data analysis on Fivetran delivery records, aggregates delivery counts, and visualizes execution performance metrics.
 
@@ -49,10 +131,12 @@ snow://workspace/USER$BAO2902.PUBLIC.DEFAULT$/versions/head/Notebook_1.ipynb
 
 > session = get_active_session()
 
-> ### 1. Pull data directly from source table
+**1. Pull data directly from source table**
+
 > df_delivery = session.table("ELS_SOURCE_SYSTEMS_DB_DEV.SRC_NHE_INSIGHTS.DIMDELIVERY_DBT_FIVETRAN")
 
-> ### 2. Filter and aggregate
+**2. Filter and aggregate**
+
 > df_summary = (
 >     df_delivery
 >     .filter(col('"_fivetran_deleted"') == False)
@@ -61,7 +145,8 @@ snow://workspace/USER$BAO2902.PUBLIC.DEFAULT$/versions/head/Notebook_1.ipynb
 >     .sort(col('"PkgExecutionkey"'))
 > )
 
-> ### 3. Convert to Pandas for visualization
+**3. Convert to Pandas for visualization**
+
 > pd_df = df_summary.to_pandas()
 > pd_df
 
@@ -70,14 +155,16 @@ snow://workspace/USER$BAO2902.PUBLIC.DEFAULT$/versions/head/Notebook_1.ipynb
 > import pandas as pd
 > import altair as alt
 
-> ### 1. Print summary metrics using standard Python output
+**1. Print summary metrics using standard Python output**
+
 > total_keys = len(pd_df)
 > max_deliveries = int(pd_df["TOTAL_DELIVERIES"].max()) if not pd_df.empty else 0
 
 > print(f"Total Execution Keys: {total_keys}")
 > print(f"Max Deliveries in a Package: {max_deliveries}\n")
 
-> ### 2. Render an interactive Altair bar chart inside the notebook
+**2. Render an interactive Altair bar chart inside the notebook**
+
 > chart = (
 >     alt.Chart(pd_df)
 >     .mark_bar()
@@ -101,11 +188,13 @@ snow://workspace/USER$BAO2902.PUBLIC.DEFAULT$/versions/head/Notebook_1.ipynb
 
 > session = get_active_session()
 
-> ### 1. Set explicit active session database and schema context
+**1. Set explicit active session database and schema context**
+
 > session.use_database("ELS_SOURCE_SYSTEMS_DB_DEV")
 > session.use_schema("SRC_NHE_INSIGHTS")
 
-> ### 2. Persist the summary table
+**2. Persist the summary table**
+
 > TARGET_TABLE = "ELS_SOURCE_SYSTEMS_DB_DEV.SRC_NHE_INSIGHTS.SUMMARY_DELIVERY_METRICS"
 
 > snowpark_df = session.create_dataframe(pd_df)
