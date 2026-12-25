@@ -1,3 +1,167 @@
+## Streams
+
+Here is a Snowflake SQL example for **Streams** (CDC tracking on a table, checking staleness/metadata, consuming deltas inside a transaction, and covering `APPEND_ONLY` / insert-only / view streams), adapted to `ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO`.
+
+### 1. Create Source Tables & Stream Types
+
+```sql
+CREATE OR REPLACE TABLE ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.SRC_ASSESSMENT_EVENTS (
+    EVENT_ID       NUMBER(38,0),
+    PROGRAMKEY     NUMBER(38,0),
+    DELIVERYKEY    NUMBER(38,0),
+    SCORE          NUMBER(10,2),
+    UPDATED_AT     TIMESTAMP_NTZ
+);
+
+-- Standard stream: captures INSERT, UPDATE, and DELETE changes
+CREATE OR REPLACE STREAM ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.STM_ASSESSMENT_EVENTS
+    ON TABLE ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.SRC_ASSESSMENT_EVENTS;
+
+-- Append-only stream: captures only INSERT rows (ignores updates/deletes)
+CREATE OR REPLACE STREAM ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.STM_ASSESSMENT_EVENTS_APPEND
+    ON TABLE ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.SRC_ASSESSMENT_EVENTS
+    APPEND_ONLY = TRUE;
+
+```
+
+### 2. Trigger DML & Inspect Stream Metadata
+
+```sql
+-- Initial insert
+INSERT INTO ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.SRC_ASSESSMENT_EVENTS
+VALUES
+    (1, 101, 5001, 88.50, '2026-12-25 08:00:00'),
+    (2, 101, 5002, 74.00, '2026-12-25 08:05:00');
+
+-- Update + delete
+UPDATE ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.SRC_ASSESSMENT_EVENTS
+SET SCORE = 91.00,
+    UPDATED_AT = '2026-12-25 08:10:00'
+WHERE EVENT_ID = 1;
+
+DELETE FROM ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.SRC_ASSESSMENT_EVENTS
+WHERE EVENT_ID = 2;
+
+-- Check stream metadata (SYSTEM$STREAM_HAS_DATA is fast for task predicates)
+SELECT SYSTEM$STREAM_HAS_DATA(
+    'ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.STM_ASSESSMENT_EVENTS'
+) AS HAS_PENDING_CHANGES;
+
+SHOW STREAMS LIKE 'STM_ASSESSMENT_EVENTS%'
+    IN SCHEMA ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO;
+
+SELECT
+    "name"        AS STREAM_NAME,
+    "table_name"  AS TRACKED_OBJECT,
+    "mode"        AS STREAM_MODE,
+    "stale"       AS IS_STALE,
+    "stale_after" AS STALE_AFTER
+FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()));
+
+```
+
+### 3. Preview Stream Rows & Consume Atomically via `MERGE`
+
+```sql
+-- Preview delta rows (METADATA$ACTION, METADATA$ISUPDATE, METADATA$ROW_ID)
+SELECT
+    EVENT_ID,
+    PROGRAMKEY,
+    DELIVERYKEY,
+    SCORE,
+    UPDATED_AT,
+    METADATA$ACTION,
+    METADATA$ISUPDATE,
+    METADATA$ROW_ID
+FROM ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.STM_ASSESSMENT_EVENTS
+ORDER BY EVENT_ID, METADATA$ACTION;
+
+-- Consume changes inside an explicit transaction so the offset advances atomically
+BEGIN TRANSACTION;
+
+MERGE INTO ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.FACTTESTTAKINGEDITION AS TGT
+USING (
+    SELECT
+        EVENT_ID,
+        PROGRAMKEY,
+        DELIVERYKEY,
+        SCORE,
+        METADATA$ACTION,
+        METADATA$ISUPDATE
+    FROM ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.STM_ASSESSMENT_EVENTS
+    QUALIFY ROW_NUMBER() OVER (
+        PARTITION BY EVENT_ID
+        ORDER BY CASE WHEN METADATA$ACTION = 'INSERT' THEN 1 ELSE 0 END DESC
+    ) = 1
+) AS SRC
+ON TGT.TESTTAKERKEY = SRC.EVENT_ID
+WHEN MATCHED AND SRC.METADATA$ACTION = 'INSERT' THEN UPDATE SET
+    TGT.PROGRAMKEY  = SRC.PROGRAMKEY,
+    TGT.DELIVERYKEY = SRC.DELIVERYKEY,
+    TGT.SCORE       = SRC.SCORE
+WHEN NOT MATCHED AND SRC.METADATA$ACTION = 'INSERT' THEN INSERT (
+    TESTTAKERKEY,
+    PROGRAMKEY,
+    DELIVERYKEY,
+    SCORE
+)
+VALUES (
+    SRC.EVENT_ID,
+    SRC.PROGRAMKEY,
+    SRC.DELIVERYKEY,
+    SRC.SCORE
+);
+
+COMMIT;
+
+-- Confirm stream offset is now empty
+SELECT SYSTEM$STREAM_HAS_DATA(
+    'ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.STM_ASSESSMENT_EVENTS'
+) AS REMAINING_CHANGES;
+
+```
+
+### 4. Task-Driven Incremental Consumption Pattern
+
+```sql
+CREATE OR REPLACE TASK ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.TSK_CONSUME_ASSESSMENT_STREAM
+    WAREHOUSE = COMPUTE_WH
+    SCHEDULE = '5 MINUTE'
+    WHEN SYSTEM$STREAM_HAS_DATA('ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.STM_ASSESSMENT_EVENTS')
+AS
+    MERGE INTO ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.FACTTESTTAKINGEDITION AS TGT
+    USING (
+        SELECT
+            EVENT_ID,
+            PROGRAMKEY,
+            DELIVERYKEY,
+            SCORE,
+            METADATA$ACTION
+        FROM ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.STM_ASSESSMENT_EVENTS
+        WHERE METADATA$ACTION = 'INSERT'
+    ) AS SRC
+    ON TGT.TESTTAKERKEY = SRC.EVENT_ID
+    WHEN NOT MATCHED THEN INSERT (
+        TESTTAKERKEY,
+        PROGRAMKEY,
+        DELIVERYKEY,
+        SCORE
+    )
+    VALUES (
+        SRC.EVENT_ID,
+        SRC.PROGRAMKEY,
+        SRC.DELIVERYKEY,
+        SRC.SCORE
+    );
+
+```
+
+### Operational Notes
+
+* **Offset advancement:** A stream's offset only advances when its rows are consumed inside a **committed DML transaction** (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, or `COPY INTO`); a standalone `SELECT` leaves the delta unread.
+* **Staleness prevention:** If a stream is not consumed before `MAX_DATA_EXTENSION_TIME_IN_DAYS` / retention expires, it becomes `STALE = TRUE` and must be recreated (or `ALTER TABLE ... SET MAX_DATA_EXTENSION_TIME_IN_DAYS` adjusted proactively).
+* **Rename & swap behavior:** `ALTER TABLE ... RENAME TO` preserves the stream, whereas `CREATE OR REPLACE TABLE` severs lineage; re-verify stream state after any `SWAP WITH` cutover.
+
 ## Change Tracking
 
 Here is a Snowflake SQL example for **Change Tracking** (`CHANGE_TRACKING = TRUE` and the `CHANGES (INFORMATION => ...)` clause), adapted to `ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO`.
