@@ -1,3 +1,146 @@
+## Change Tracking
+
+Here is a Snowflake SQL example for **Change Tracking** (`CHANGE_TRACKING = TRUE` and the `CHANGES (INFORMATION => ...)` clause), adapted to `ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO`.
+
+### 1. Enable Change Tracking on a Table
+
+Change tracking is a table-level property that enables Snowflake to record DML history for a specified window (up to the table's Time Travel retention period) without requiring you to pre-create a stream first.
+
+```sql
+CREATE OR REPLACE TABLE ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.ASSESSMENT_CANDIDATES (
+    CANDIDATE_ID  NUMBER(38,0),
+    PROGRAMKEY    NUMBER(38,0),
+    STATUS        VARCHAR(50),
+    UPDATED_AT    TIMESTAMP_NTZ
+)
+CHANGE_TRACKING = TRUE;
+
+-- Or enable it on an existing table
+ALTER TABLE ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.FACTTESTTAKINGEDITION
+    SET CHANGE_TRACKING = TRUE;
+
+```
+
+### 2. Capture a Baseline Timestamp & Perform DML Changes
+
+```sql
+-- Record a baseline timestamp (or capture CURRENT_TIMESTAMP() in your orchestrator)
+SET BASELINE_TS = (SELECT CURRENT_TIMESTAMP());
+
+INSERT INTO ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.ASSESSMENT_CANDIDATES
+VALUES
+    (9001, 101, 'REGISTERED', '2026-12-25 06:00:00'),
+    (9002, 101, 'REGISTERED', '2026-12-25 06:05:00');
+
+-- Wait/commit a second checkpoint
+SET MID_TS = (SELECT CURRENT_TIMESTAMP());
+
+UPDATE ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.ASSESSMENT_CANDIDATES
+SET STATUS = 'COMPLETED',
+    UPDATED_AT = '2026-12-25 06:15:00'
+WHERE CANDIDATE_ID = 9001;
+
+DELETE FROM ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.ASSESSMENT_CANDIDATES
+WHERE CANDIDATE_ID = 9002;
+
+```
+
+### 3. Query Changes with `CHANGES (INFORMATION => ...)`
+
+#### A. Append-Only Changes (`INFORMATION => APPEND_ONLY`)
+
+Returns only inserted rows since the specified point in time:
+
+```sql
+SELECT
+    CANDIDATE_ID,
+    PROGRAMKEY,
+    STATUS,
+    METADATA$ACTION,
+    METADATA$ISUPDATE,
+    METADATA$ROW_ID
+FROM ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.ASSESSMENT_CANDIDATES
+CHANGES (INFORMATION => APPEND_ONLY)
+AT (TIMESTAMP => $BASELINE_TS)
+ORDER BY CANDIDATE_ID;
+
+```
+
+#### B. Full Change Delta (`INFORMATION => DEFAULT`)
+
+Returns net inserts, updates (split into `DELETE` + `INSERT` pairs when applicable), and deletes between two timestamps:
+
+```sql
+SELECT
+    CANDIDATE_ID,
+    PROGRAMKEY,
+    STATUS,
+    UPDATED_AT,
+    METADATA$ACTION,
+    METADATA$ISUPDATE,
+    METADATA$ROW_ID
+FROM ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.ASSESSMENT_CANDIDATES
+CHANGES (INFORMATION => DEFAULT)
+AT (TIMESTAMP => $BASELINE_TS)
+END (TIMESTAMP => CURRENT_TIMESTAMP())
+ORDER BY CANDIDATE_ID, METADATA$ACTION;
+
+```
+
+### 4. Incremental `MERGE` Using Change Tracking (Stateless Window)
+
+```sql
+MERGE INTO ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.FACTTESTTAKINGEDITION AS TGT
+USING (
+    SELECT
+        CANDIDATE_ID,
+        PROGRAMKEY,
+        STATUS,
+        METADATA$ACTION
+    FROM ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.ASSESSMENT_CANDIDATES
+    CHANGES (INFORMATION => DEFAULT)
+    AT (TIMESTAMP => $MID_TS)
+    END (TIMESTAMP => CURRENT_TIMESTAMP())
+    WHERE METADATA$ACTION IN ('INSERT', 'UPDATE')
+    QUALIFY ROW_NUMBER() OVER (
+        PARTITION BY CANDIDATE_ID
+        ORDER BY METADATA$ACTION DESC
+    ) = 1
+) AS SRC
+ON TGT.TESTTAKERKEY = SRC.CANDIDATE_ID
+WHEN MATCHED THEN UPDATE SET
+    TGT.PROGRAMKEY = SRC.PROGRAMKEY
+WHEN NOT MATCHED THEN INSERT (
+    TESTTAKERKEY,
+    PROGRAMKEY
+)
+VALUES (
+    SRC.CANDIDATE_ID,
+    SRC.PROGRAMKEY
+);
+
+```
+
+### 5. Check Whether Change Tracking Is Enabled
+
+```sql
+SHOW TABLES LIKE 'ASSESSMENT_CANDIDATES'
+    IN SCHEMA ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO;
+
+SELECT
+    "name"             AS TABLE_NAME,
+    "change_tracking"  AS CHANGE_TRACKING_STATUS,
+    "retention_time"   AS TIME_TRAVEL_DAYS
+FROM TABLE(RESULT_SCAN(LAST_QUERY_ID()));
+
+```
+
+### Operational Notes
+
+* **Streams vs. `CHANGES`:** A `STREAM` tracks a stateful consumer offset that advances only when consumed inside a DML transaction; `CHANGES (INFORMATION => ...)` lets multiple consumers or backfill jobs query arbitrary `[AT, END)` windows without advancing a shared cursor.
+* **Retention bound:** You cannot query `CHANGES` older than the table's Time Travel retention period, and `ALTER TABLE ... RENAME TO` preserves the table's `CHANGE_TRACKING` property.
+* **Cloning caveat:** Zero-copy cloning a table with `CHANGE_TRACKING = TRUE` does not automatically carry over active stream offsets, so re-verify downstream CDC jobs after cutovers.
+
 ## AI / ML workflows
 
 Here is a Snowflake SQL example for **AI / ML workflows** built on `ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.FACTTESTTAKINGEDITION`, covering two practical patterns:
