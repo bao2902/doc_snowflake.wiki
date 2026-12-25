@@ -1,3 +1,110 @@
+## Semantic View
+
+A Snowflake **Semantic View** is a schema-level metadata object that centralizes logical tables, relationships, facts, dimensions, metrics, and AI guidance (such as synonyms and verified queries) for BI and Cortex Analyst / Cortex Agents. Below is a complete example adapted to `ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO` using `FACTTESTTAKINGEDITION`, `DIMPROGRAM`, and `DIMDELIVERY`.
+
+### 1. Create the Semantic View (`CREATE OR REPLACE SEMANTIC VIEW`)
+
+```sql
+CREATE OR REPLACE SEMANTIC VIEW ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.SV_PROGRAM_ASSESSMENT_INSIGHTS
+    TABLES (
+        FACT_ATTEMPTS AS ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.FACTTESTTAKINGEDITION
+            PRIMARY KEY (TESTTAKERKEY)
+            WITH SYNONYMS ('attempts', 'test takings')
+            COMMENT = 'Fact table of candidate test-taking editions',
+        DIM_PROGRAM AS ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.DIMPROGRAM
+            PRIMARY KEY (PROGRAMKEY)
+            WITH SYNONYMS ('programs', 'academic programs')
+            COMMENT = 'Program dimension',
+        DIM_DELIVERY AS ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.DIMDELIVERY
+            PRIMARY KEY (DELIVERYKEY)
+            WITH SYNONYMS ('deliveries', 'exam windows')
+            COMMENT = 'Delivery dimension'
+    )
+    RELATIONSHIPS (
+        FACT_TO_PROGRAM AS
+            FACT_ATTEMPTS (PROGRAMKEY) REFERENCES DIM_PROGRAM (PROGRAMKEY),
+        FACT_TO_DELIVERY AS
+            FACT_ATTEMPTS (DELIVERYKEY) REFERENCES DIM_DELIVERY (DELIVERYKEY)
+    )
+    FACTS (
+        FACT_ATTEMPTS.RAW_SCORE AS FACT_ATTEMPTS.SCORE
+            COMMENT = 'Row-level exam score before aggregation'
+    )
+    DIMENSIONS (
+        DIM_PROGRAM.PROGRAM_KEY AS DIM_PROGRAM.PROGRAMKEY
+            WITH SYNONYMS ('program id'),
+        DIM_PROGRAM.PROGRAM_NAME AS DIM_PROGRAM.PROGRAMNAME
+            WITH SYNONYMS ('program', 'course name'),
+        DIM_DELIVERY.DELIVERY_KEY AS DIM_DELIVERY.DELIVERYKEY,
+        FACT_ATTEMPTS.TEST_DATE AS FACT_ATTEMPTS.TESTDATE
+            WITH SYNONYMS ('exam date', 'attempt date')
+    )
+    METRICS (
+        FACT_ATTEMPTS.TOTAL_ATTEMPTS AS COUNT(FACT_ATTEMPTS.TESTTAKERKEY)
+            WITH SYNONYMS ('attempt count', 'candidate volume')
+            COMMENT = 'Total test-taking records',
+        FACT_ATTEMPTS.AVG_SCORE AS AVG(FACT_ATTEMPTS.SCORE)
+            WITH SYNONYMS ('mean score', 'average exam score')
+            COMMENT = 'Average score across attempts'
+    )
+    AI_SQL_GENERATION 'Exclude EXAMKEY = -1 when reporting official assessment outcomes unless explicitly requested.'
+    COMMENT = 'Governed semantic layer for ELS program assessment reporting';
+
+```
+
+### 2. Query the Semantic View
+
+#### A. Standard SQL with `AGG()` (GA March 2026)
+
+```sql
+SELECT
+    PROGRAM_NAME,
+    TEST_DATE,
+    AGG(TOTAL_ATTEMPTS) AS TOTAL_ATTEMPTS,
+    AGG(AVG_SCORE)      AS AVG_SCORE
+FROM ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.SV_PROGRAM_ASSESSMENT_INSIGHTS
+WHERE TEST_DATE >= DATE '2026-01-01'
+GROUP BY
+    PROGRAM_NAME,
+    TEST_DATE
+ORDER BY
+    TOTAL_ATTEMPTS DESC;
+
+```
+
+#### B. `SEMANTIC_VIEW()` Clause Query
+
+```sql
+SELECT *
+FROM SEMANTIC_VIEW(
+    ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.SV_PROGRAM_ASSESSMENT_INSIGHTS
+    DIMENSIONS PROGRAM_NAME, TEST_DATE
+    METRICS TOTAL_ATTEMPTS, AVG_SCORE
+);
+
+```
+
+### 3. Governance & Inspection Helpers
+
+```sql
+SHOW SEMANTIC VIEWS IN SCHEMA ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO;
+
+-- Check valid dimensions for a given metric
+SHOW SEMANTIC DIMENSIONS FOR METRIC
+    ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.SV_PROGRAM_ASSESSMENT_INSIGHTS.AVG_SCORE;
+
+-- Grant read access to BI/analyst roles
+GRANT SELECT ON SEMANTIC VIEW ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.SV_PROGRAM_ASSESSMENT_INSIGHTS
+    TO ROLE ANALYST_READ_ROLE;
+
+```
+
+### Operational Notes
+
+* **Clause order & keys:** Snowflake enforces `CREATE SEMANTIC VIEW` clause ordering (with `FACTS` before `DIMENSIONS`), and relationships reference declared logical primary keys—validate the DDL on your actual `FACTTESTTAKINGEDITION` / `DIMPROGRAM` / `DIMDELIVERY` column names before deploying.
+* **Query constraints:** Standard `AGG()` queries do not allow joins, window functions, `QUALIFY`, or `PIVOT` in the same statement, and `SEMANTIC_VIEW()` queries cannot mix `FACTS` and `METRICS` in the same clause.
+* **AI & RBAC:** Keep views focused by domain (Snowflake recommends under ~10 tables per semantic view), and remember that Cortex Agents read the semantic view definition to generate SQL against the underlying tables—so verify both semantic view grants and base-table access for your execution path.
+
 ## Streams
 
 Here is a Snowflake SQL example for **Streams** (CDC tracking on a table, checking staleness/metadata, consuming deltas inside a transaction, and covering `APPEND_ONLY` / insert-only / view streams), adapted to `ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO`.
