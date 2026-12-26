@@ -1,3 +1,112 @@
+## Cortex Agent
+
+A **Cortex Agent** is a schema-level Snowflake object that bundles orchestration instructions, model settings, and tools—such as Cortex Analyst over a semantic view, Cortex Search, code execution, or custom SQL/UDF tools—into a reusable reasoning loop. Below is a complete example wired to `ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.SV_PROGRAM_ASSESSMENT_INSIGHTS`.
+
+### 1. Required RBAC & Privileges
+
+```sql
+USE ROLE ACCOUNTADMIN;
+
+GRANT DATABASE ROLE SNOWFLAKE.CORTEX_AGENT_USER TO ROLE ANALYST_READ_ROLE;
+GRANT DATABASE ROLE SNOWFLAKE.CORTEX_ANALYST_USER TO ROLE ANALYST_READ_ROLE;
+
+GRANT USAGE ON DATABASE ELS_SOURCE_SYSTEMS_DB_DEV TO ROLE ANALYST_READ_ROLE;
+GRANT USAGE ON SCHEMA ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO TO ROLE ANALYST_READ_ROLE;
+GRANT CREATE AGENT ON SCHEMA ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO TO ROLE DATA_ENGINEER_ROLE;
+GRANT USAGE ON WAREHOUSE COMPUTE_WH TO ROLE ANALYST_READ_ROLE;
+GRANT SELECT ON SEMANTIC VIEW ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.SV_PROGRAM_ASSESSMENT_INSIGHTS
+    TO ROLE ANALYST_READ_ROLE;
+
+```
+
+### 2. Create the Cortex Agent Object (`CREATE OR REPLACE AGENT`)
+
+The `FROM SPECIFICATION` JSON payload mirrors the Cortex Agents REST API schema (`models`, `instructions`, `orchestration`, `tools`, and `tool_resources`).
+
+```sql
+CREATE OR REPLACE AGENT ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.AGENT_PROGRAM_ASSESSMENT
+    COMMENT = 'Governed Cortex Agent for ELS assessment metrics and insights'
+    PROFILE = '{"display_name": "ELS Assessment Agent"}'
+    FROM SPECIFICATION $$
+{
+  "models": {
+    "orchestration": "claude-4-sonnet"
+  },
+  "instructions": {
+    "response": "Be concise, cite metric names, and highlight anomalies in exam volume or scores.",
+    "orchestration": "Use the semantic_analyst tool for structured counts, averages, and date rollups over SV_PROGRAM_ASSESSMENT_INSIGHTS.",
+    "sample_questions": [
+      {
+        "question": "What are the top 5 programs by total attempts in 2026?"
+      }
+    ]
+  },
+  "tools": [
+    {
+      "tool_spec": {
+        "type": "cortex_analyst_text_to_sql",
+        "name": "semantic_analyst",
+        "description": "Query structured test-taking metrics from the governed semantic view."
+      }
+    }
+  ],
+  "tool_resources": {
+    "semantic_analyst": {
+      "semantic_view": "ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.SV_PROGRAM_ASSESSMENT_INSIGHTS",
+      "execution_environment": {
+        "type": "warehouse",
+        "warehouse": "COMPUTE_WH"
+      }
+    }
+  }
+}
+$$;
+
+```
+
+### 3. Invoke the Agent via REST API (SSE Streaming)
+
+Client applications call the agent's `:run` endpoint with `Accept: text/event-stream` to stream reasoning steps, tool calls, charts, and final text.
+
+```bash
+curl -N -X POST \
+  "https://<YOUR_ACCOUNT>.snowflakecomputing.com/api/v2/databases/ELS_SOURCE_SYSTEMS_DB_DEV/schemas/DWHHESI_1_DBO/agents/AGENT_PROGRAM_ASSESSMENT:run" \
+  -H "Authorization: Bearer $SNOWFLAKE_PAT" \
+  -H "Accept: text/event-stream" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Compare average scores and total attempts by program for Q1 2026."
+          }
+        ]
+      }
+    ],
+    "tool_choice": { "type": "auto" }
+  }'
+
+```
+
+### 4. Inspect & Grant Access
+
+```sql
+SHOW AGENTS IN SCHEMA ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO;
+
+GRANT USAGE ON AGENT ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.AGENT_PROGRAM_ASSESSMENT
+    TO ROLE ANALYST_READ_ROLE;
+
+```
+
+### Operational Notes
+
+* **Key matching:** Every entry in `tool_resources` must match the corresponding tool `name` in `tools`, and its `semantic_view` / search resource path must be fully qualified.
+* **Permissions & budgets:** Tool execution respects the request's Snowflake RBAC context and configured warehouse, and long-running REST calls can hit a 15-minute timeout.
+* **Schema verification:** Confirm your account's exact `CREATE AGENT` / `tool_resources` syntax and enabled cross-region inference settings before promoting to shared environments.
+
 ## Semantic View
 
 A Snowflake **Semantic View** is a schema-level metadata object that centralizes logical tables, relationships, facts, dimensions, metrics, and AI guidance (such as synonyms and verified queries) for BI and Cortex Analyst / Cortex Agents. Below is a complete example adapted to `ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO` using `FACTTESTTAKINGEDITION`, `DIMPROGRAM`, and `DIMDELIVERY`.
