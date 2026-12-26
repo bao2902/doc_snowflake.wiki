@@ -1,3 +1,169 @@
+## Cortex Analyst
+
+**Cortex Analyst** is Snowflake's text-to-SQL engine that translates natural-language questions into SQL against a governed **Semantic View** (recommended) or a stage-hosted **Semantic Model YAML** file. While Snowflake recommends wiring new conversational apps through **Cortex Agents** (which can invoke Cortex Analyst as a tool alongside search or code tools), calling `/api/v2/cortex/analyst/message` directly is still useful for standalone SQL generation, evaluation harnesses, and CI checks.
+
+### 1. RBAC & Base-Table Access
+
+Cortex Analyst requires `SNOWFLAKE.CORTEX_ANALYST_USER` (or `CORTEX_USER`), usage/select privileges on the semantic view (or stage for YAML), and `SELECT` on the underlying tables in `ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO`.
+
+```sql
+USE ROLE ACCOUNTADMIN;
+
+GRANT DATABASE ROLE SNOWFLAKE.CORTEX_ANALYST_USER TO ROLE ANALYST_READ_ROLE;
+
+GRANT USAGE ON DATABASE ELS_SOURCE_SYSTEMS_DB_DEV TO ROLE ANALYST_READ_ROLE;
+GRANT USAGE ON SCHEMA ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO TO ROLE ANALYST_READ_ROLE;
+GRANT SELECT ON SEMANTIC VIEW ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.SV_PROGRAM_ASSESSMENT_INSIGHTS
+    TO ROLE ANALYST_READ_ROLE;
+
+-- Ensure the execution role can read the physical tables referenced by the semantic view
+GRANT SELECT ON TABLE ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.FACTTESTTAKINGEDITION
+    TO ROLE ANALYST_READ_ROLE;
+GRANT SELECT ON TABLE ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.DIMPROGRAM
+    TO ROLE ANALYST_READ_ROLE;
+GRANT SELECT ON TABLE ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.DIMDELIVERY
+    TO ROLE ANALYST_READ_ROLE;
+
+```
+
+### 2. Optional Legacy Stage Setup (Semantic Model YAML + Verified Queries)
+
+If you maintain a YAML semantic model on a stage instead of (or while migrating from) a SQL semantic view, store the YAML in a stage and curate verified queries using logical names:
+
+```sql
+CREATE STAGE IF NOT EXISTS ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.STG_SEMANTIC_MODELS
+    DIRECTORY = (ENABLE = TRUE);
+
+-- Upload els_program_assessment.yaml via SnowSQL PUT or Snowsight, then verify:
+LIST @ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.STG_SEMANTIC_MODELS;
+
+```
+
+### 3. Call Cortex Analyst REST API (`POST /api/v2/cortex/analyst/message`)
+
+#### A. Using the Governed Semantic View (Recommended)
+
+```bash
+curl -sS -X POST \
+  "https://<YOUR_ACCOUNT>.snowflakecomputing.com/api/v2/cortex/analyst/message" \
+  -H "Authorization: Bearer $SNOWFLAKE_PAT" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "What are the top 5 programs by total attempts and average score in 2026?"
+          }
+        ]
+      }
+    ],
+    "semantic_view": "ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.SV_PROGRAM_ASSESSMENT_INSIGHTS",
+    "stream": false
+  }'
+
+```
+
+#### B. Using a Staged Semantic Model YAML File (Legacy / Git-Ported Path)
+
+```bash
+curl -sS -X POST \
+  "https://<YOUR_ACCOUNT>.snowflakecomputing.com/api/v2/cortex/analyst/message" \
+  -H "Authorization: Bearer $SNOWFLAKE_PAT" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Show monthly attempt counts for program 15051."
+          }
+        ]
+      }
+    ],
+    "semantic_model_file": "@ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.STG_SEMANTIC_MODELS/els_program_assessment.yaml",
+    "stream": false
+  }'
+
+```
+
+### 4. Sample Response & Python Execution Helper
+
+Cortex Analyst returns a `message` with `content` blocks (`text`, `sql`, and `suggestions`), plus `confidence.verified_query_used` when a Verified Query Repository entry matched.
+
+```json
+{
+  "message": {
+    "role": "analyst",
+    "content": [
+      {
+        "type": "text",
+        "text": "Top programs in 2026 ranked by total test-taking attempts."
+      },
+      {
+        "type": "sql",
+        "statement": "SELECT PROGRAM_NAME, AGG(TOTAL_ATTEMPTS) AS TOTAL_ATTEMPTS, AGG(AVG_SCORE) AS AVG_SCORE FROM ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.SV_PROGRAM_ASSESSMENT_INSIGHTS WHERE TEST_DATE >= '2026-01-01' GROUP BY PROGRAM_NAME ORDER BY TOTAL_ATTEMPTS DESC LIMIT 5",
+        "confidence": {
+          "verified_query_used": null
+        }
+      }
+    ]
+  }
+}
+
+```
+
+```python
+import requests
+from snowflake.snowpark import Session
+
+def ask_and_execute_analyst(
+    session: Session,
+    account_url: str,
+    pat_token: str,
+    question: str,
+    semantic_view: str = "ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.SV_PROGRAM_ASSESSMENT_INSIGHTS",
+):
+    resp = requests.post(
+        f"{account_url}/api/v2/cortex/analyst/message",
+        headers={
+            "Authorization": f"Bearer {pat_token}",
+            "Content-Type": "application/json",
+        },
+        json={
+            "messages": [{"role": "user", "content": [{"type": "text", "text": question}]}],
+            "semantic_view": semantic_view,
+            "stream": False,
+        },
+        timeout=120,
+    )
+    resp.raise_for_status()
+    payload = resp.json()
+
+    sql_stmt = None
+    for block in payload.get("message", {}).get("content", []):
+        if block.get("type") == "sql":
+            sql_stmt = block.get("statement")
+
+    if not sql_stmt:
+        return payload, None
+
+    # Validate / run only after reviewing or policy-checking the generated SQL
+    rows = session.sql(sql_stmt).collect()
+    return payload, rows
+
+```
+
+### Operational Notes
+
+* **Streaming events:** When `"stream": true`, the endpoint emits SSE events (`status`, `message.content.delta`, `warnings`, `response_metadata`, `done`, and `error`).
+* **Model & region routing:** If your deployment region lacks a requested model, check `CORTEX_ENABLED_CROSS_REGION` and residency rules before enabling cross-region inference.
+* **Accuracy hygiene:** Prioritize clear column/metric descriptions and join relationships in the semantic view before relying on verified queries as a patch.
+
 ## Cortex Agent
 
 A **Cortex Agent** is a schema-level Snowflake object that bundles orchestration instructions, model settings, and tools—such as Cortex Analyst over a semantic view, Cortex Search, code execution, or custom SQL/UDF tools—into a reusable reasoning loop. Below is a complete example wired to `ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO.SV_PROGRAM_ASSESSMENT_INSIGHTS`.
