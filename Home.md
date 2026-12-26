@@ -1,3 +1,121 @@
+## Snowflake SQL API
+
+The **Snowflake SQL API** (`/api/v2/statements`) is Snowflake's primary REST API for executing SQL, checking statement status, canceling runs, and reading results over HTTPS. Below is a complete example tailored to `ELS_SOURCE_SYSTEMS_DB_DEV.DWHHESI_1_DBO`, using **key-pair JWT** (or programmatic access token / OAuth) bearer authentication.
+
+### 1. Generate a JWT Token (Key-Pair Auth)
+
+For SQL API calls, use `Authorization: Bearer <JWT>` (optionally paired with `X-Snowflake-Authorization-Token-Type: KEYPAIR_JWT`, `OAUTH`, or `PROGRAMMATIC_ACCESS_TOKEN`).
+
+```bash
+# Using Snowflake CLI to generate a short-lived JWT (valid up to 1 hour)
+snow connection generate-jwt \
+  --account <ORG_NAME-ACCOUNT_NAME> \
+  --user <SNOWFLAKE_USER> \
+  --private-key-file /path/to/rsa_key.p8
+
+```
+
+### 2. Submit a Parameterized Query (`POST /api/v2/statements`)
+
+`database`, `schema`, `warehouse`, and `role` in the request body are case-sensitive.
+
+```bash
+curl -sS -X POST \
+  "https://<YOUR_ACCOUNT>.snowflakecomputing.com/api/v2/statements" \
+  -H "Authorization: Bearer $SNOWFLAKE_JWT" \
+  -H "X-Snowflake-Authorization-Token-Type: KEYPAIR_JWT" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json" \
+  -d '{
+    "statement": "SELECT PROGRAMKEY, COUNT(*) AS ATTEMPT_CNT, ROUND(AVG(SCORE), 2) AS AVG_SCORE FROM FACTTESTTAKINGEDITION WHERE EXAMKEY <> -1 AND PROGRAMKEY = ? GROUP BY PROGRAMKEY",
+    "timeout": 60,
+    "database": "ELS_SOURCE_SYSTEMS_DB_DEV",
+    "schema": "DWHHESI_1_DBO",
+    "warehouse": "COMPUTE_WH",
+    "role": "ANALYST_READ_ROLE",
+    "bindings": {
+      "1": { "type": "FIXED", "value": "15051" }
+    }
+  }'
+
+```
+
+### 3. Poll Status, Fetch Results & Cancel (`GET` / `POST`)
+
+```bash
+# Check status / retrieve ResultSet for an async or long-running statement
+curl -sS -X GET \
+  "https://<YOUR_ACCOUNT>.snowflakecomputing.com/api/v2/statements/${STATEMENT_HANDLE}" \
+  -H "Authorization: Bearer $SNOWFLAKE_JWT"
+
+# Cancel an in-flight statement
+curl -sS -X POST \
+  "https://<YOUR_ACCOUNT>.snowflakecomputing.com/api/v2/statements/${STATEMENT_HANDLE}/cancel" \
+  -H "Authorization: Bearer $SNOWFLAKE_JWT"
+
+```
+
+### 4. Python Client Helper (Sync + Async Polling)
+
+```python
+import time
+import requests
+
+def run_sql_api(
+    account_url: str,
+    bearer_token: str,
+    sql_text: str,
+    bindings: dict | None = None,
+    poll_interval: float = 1.0,
+    token_type: str = "KEYPAIR_JWT",
+) -> dict:
+    headers = {
+        "Authorization": f"Bearer {bearer_token}",
+        "X-Snowflake-Authorization-Token-Type": token_type,
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+    payload = {
+        "statement": sql_text,
+        "timeout": 120,
+        "database": "ELS_SOURCE_SYSTEMS_DB_DEV",
+        "schema": "DWHHESI_1_DBO",
+        "warehouse": "COMPUTE_WH",
+    }
+    if bindings:
+        payload["bindings"] = bindings
+
+    resp = requests.post(
+        f"{account_url.rstrip('/')}/api/v2/statements",
+        headers=headers,
+        json=payload,
+        timeout=60,
+    )
+    resp.raise_for_status()
+    data = resp.json()
+
+    # 202 indicates asynchronous execution; poll statementHandle until complete
+    handle = data.get("statementHandle")
+    while resp.status_code == 202 and handle:
+        time.sleep(poll_interval)
+        resp = requests.get(
+            f"{account_url.rstrip('/')}/api/v2/statements/{handle}",
+            headers=headers,
+            timeout=60,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+
+    return data
+
+```
+
+### Operational Notes
+
+* **Multi-statement & session rules:** Session-mutating commands (`USE`, `ALTER SESSION`, `BEGIN`/`COMMIT`/`ROLLBACK`, temp tables/stages) are only supported inside multi-statement requests, and statement-level autocommit behavior applies.
+* **JWT formatting:** Use uppercase for `account_identifier` and `user` in the JWT claims, replace dots with hyphens if your account identifier contains periods, and keep expiration within the 1-hour maximum.
+* **Adjacent REST APIs:** For AI/orchestration over your semantic view, pair SQL API calls with the Cortex Agents run endpoints (`/api/v2/databases/{db}/schemas/{schema}/agents/{name}:run` or `/api/v2/cortex/agent:run`).
+
 ## Cortex Analyst
 
 **Cortex Analyst** is Snowflake's text-to-SQL engine that translates natural-language questions into SQL against a governed **Semantic View** (recommended) or a stage-hosted **Semantic Model YAML** file. While Snowflake recommends wiring new conversational apps through **Cortex Agents** (which can invoke Cortex Analyst as a tool alongside search or code tools), calling `/api/v2/cortex/analyst/message` directly is still useful for standalone SQL generation, evaluation harnesses, and CI checks.
